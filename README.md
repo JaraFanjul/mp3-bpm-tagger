@@ -1,4 +1,4 @@
-﻿# MP3 BPM Sorter & Binary ID3 Tagger
+# MP3 BPM Sorter & Binary ID3 Tagger
 
 Pipeline en Python diseñado para bibliotecas de música electrónica rápida que sincroniza playlists desde Spotify, detecta el tempo (BPM) mediante análisis DSP y redes neuronales, inyecta el valor en la etiqueta oficial `TBPM` manipulando directamente los bytes del archivo MP3 (conservando carátulas y metadatos previos) y organiza los archivos en carpetas numéricas de BPM.
 
