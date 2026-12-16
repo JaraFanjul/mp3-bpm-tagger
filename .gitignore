@@ -6,3 +6,6 @@ __pycache__/
 *.flac
 musica_desordenada/
 musica_ordenada/
+.env
+*.db
+inbox_canciones/
