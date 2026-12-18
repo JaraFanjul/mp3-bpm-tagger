@@ -1,4 +1,4 @@
-﻿"""
+"""
 Asistente interactivo de Active Learning para resolver canciones no descargadas.
 """
 
@@ -200,7 +200,7 @@ def run_interactive_session() -> None:
         print(f"No se encontro {FAILED_LOG}.")
         return
 
-    raw_lines = [l.strip() for l in FAILED_LOG.read_text(encoding="utf-8").splitlines() if l.strip()]
+    raw_lines = [line.strip() for line in FAILED_LOG.read_text(encoding="utf-8").splitlines() if line.strip()]
     if not raw_lines:
         print("No hay canciones pendientes en canciones_no_descargadas.txt.")
         return
@@ -275,4 +275,3 @@ def run_interactive_session() -> None:
 
 if __name__ == "__main__":
     run_interactive_session()
-
