@@ -137,7 +137,9 @@ def find_best_youtube_url(title: str, artist: str, target_duration_sec: float) -
     if prob >= MATCH_CONFIDENCE_THRESHOLD:
         ext_tag = " [Extended]" if feat.get("is_extended_mix") == 1.0 else ""
         print(f"    [Match {prob:.0%} {mode}]{ext_tag} {best_title}")
-        return best_cand.get("webpage_url") or best_cand.get("url") or (f"https://www.youtube.com/watch?v={best_cand[\"id\"]}" if best_cand.get("id") else None)
+        vid_id = best_cand.get("id")
+        fallback_url = f"https://www.youtube.com/watch?v={vid_id}" if vid_id else None
+        return best_cand.get("webpage_url") or best_cand.get("url") or fallback_url
 
     print(f"    [Baja confianza {prob:.0%} {mode}] Descartado: {best_title}")
     return None
