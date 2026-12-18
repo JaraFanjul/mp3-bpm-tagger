@@ -76,10 +76,15 @@ def extract_candidate_features(
 
     clean_sp_full = _clean_text(f"{sp_artist} {sp_title}")
     clean_yt_title = _clean_text(raw_yt_title)
+    clean_yt_channel = _clean_text(re.sub(r"\s*-\s*topic$", "", raw_channel))
+    clean_yt_combined = f"{clean_yt_channel} {clean_yt_title}".strip()
     clean_sp_title = _clean_text(sp_title)
     primary_artist = _clean_text(sp_artist.split(",")[0])
 
-    title_similarity = SequenceMatcher(None, clean_sp_full, clean_yt_title).ratio()
+    sim_title_only = SequenceMatcher(None, clean_sp_full, clean_yt_title).ratio()
+    sim_channel_title = SequenceMatcher(None, clean_sp_full, clean_yt_combined).ratio()
+    title_similarity = max(sim_title_only, sim_channel_title)
+
     if clean_sp_title and clean_sp_title in clean_yt_title:
         track_in_title = 1.0
     else:
@@ -87,7 +92,7 @@ def extract_candidate_features(
 
     artist_in_title = 1.0 if (
         primary_artist
-        and (primary_artist in clean_yt_title or primary_artist in _clean_text(raw_channel))
+        and (primary_artist in clean_yt_title or primary_artist in clean_yt_channel)
     ) else 0.0
 
     yt_dur = float(candidate.get("duration") or 0.0)
@@ -125,7 +130,7 @@ def extract_candidate_features(
 def _heuristic_score(feat: dict[str, float]) -> float:
     score = (
         0.42 * feat["title_similarity"]
-        + 0.22 * feat["track_in_title"]
+        + 0.24 * feat["track_in_title"]
         + 0.14 * feat["artist_in_title"]
     )
     if feat["is_topic_channel"] == 1.0:
@@ -169,18 +174,22 @@ def score_candidates(
 ) -> list[tuple[dict[str, Any], dict[str, float], float, str]]:
     bundle = load_trained_model()
     clf = bundle["model"] if bundle else None
+    sample_count = int(bundle.get("sample_count", 0)) if bundle else 0
     mode = "ML-RF" if clf is not None else "Heuristica"
+    rf_weight = min(1.0, max(0.25, sample_count / 90.0)) if clf is not None else 0.0
 
     scored = []
     for cand in candidates:
         if not cand:
             continue
         feat = extract_candidate_features(cand, sp_artist, sp_title, sp_duration_sec)
+        heur_prob = _heuristic_score(feat)
         if clf is not None:
             vec = np.array([[feat[name] for name in FEATURE_NAMES]], dtype=float)
-            prob = float(clf.predict_proba(vec)[0][1])
+            rf_prob = float(clf.predict_proba(vec)[0][1])
+            prob = rf_weight * rf_prob + (1.0 - rf_weight) * heur_prob
         else:
-            prob = _heuristic_score(feat)
+            prob = heur_prob
         scored.append((cand, feat, prob, mode))
 
     scored.sort(key=lambda item: item[2], reverse=True)
@@ -212,7 +221,8 @@ def save_feedback(
         conn.commit()
 
 
-def train_and_evaluate_model(db_path: Path = DB_PATH, model_path: Path = MODEL_PATH) -> bool:
+def train_and_evaluate_model(db_path: Path = DB_PATH, model_path: Path | None = None) -> bool:
+    target_model = model_path if model_path is not None else MODEL_PATH
     init_ml_tables(db_path)
     with sqlite3.connect(db_path) as conn:
         rows = conn.execute("SELECT features_json, label FROM match_training_data").fetchall()
@@ -237,7 +247,8 @@ def train_and_evaluate_model(db_path: Path = DB_PATH, model_path: Path = MODEL_P
 
     clf = RandomForestClassifier(
         n_estimators=150,
-        max_depth=6,
+        max_depth=4,
+        min_samples_leaf=2,
         random_state=42,
         class_weight="balanced",
     )
@@ -256,7 +267,7 @@ def train_and_evaluate_model(db_path: Path = DB_PATH, model_path: Path = MODEL_P
             "cv_f1": float(np.mean(f1_scores)),
             "cv_accuracy": float(np.mean(acc_scores)),
         },
-        model_path,
+        target_model,
     )
 
     print("\n============================================================")

@@ -62,3 +62,14 @@ def test_feedback_and_random_forest_training(tmp_path, monkeypatch):
     rescored = ml_matcher.score_candidates(sample_candidates, "Artista", "Tema", 180.0)
     assert rescored[0][3] == "ML-RF"
     assert "Original Mix" in rescored[0][0]["title"]
+
+def test_topic_channel_combines_artist_and_title():
+    candidate = {
+        "title": "Stan (feat. Dido)",
+        "channel": "The New Experience Vol.2 - Topic",
+        "duration": 210,
+        "view_count": 25000,
+    }
+    feat = ml_matcher.extract_candidate_features(candidate, "The New Experience Vol.2", "Stan", 210.0)
+    assert feat["title_similarity"] >= 0.70
+    assert feat["is_topic_channel"] == 1.0

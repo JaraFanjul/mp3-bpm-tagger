@@ -27,7 +27,7 @@ OUTPUT_DIR = Path("musica_desordenada")
 DB_PATH = Path("sync_spotify/sync_history.db")
 FAILED_LOG_PATH = Path("sync_spotify/canciones_no_descargadas.txt")
 COOKIES_FILE = Path("sync_spotify/cookies.txt")
-MATCH_CONFIDENCE_THRESHOLD = 0.65
+MATCH_CONFIDENCE_THRESHOLD = 0.55
 DOWNLOAD_DELAY_RANGE_SEC = (1.5, 3.5)
 BANNED_KEYWORDS = ("live", "cover", "sped up", "slowed", "nightcore", "karaoke")
 
@@ -107,7 +107,7 @@ def find_best_youtube_url(title: str, artist: str, target_duration_sec: float) -
     search_opts = {
         "quiet": True,
         "no_warnings": True,
-        "extract_flat": False,
+        "extract_flat": "in_playlist",
         "socket_timeout": 30,
         "retries": 3,
         **get_cookie_opts(),
@@ -137,7 +137,7 @@ def find_best_youtube_url(title: str, artist: str, target_duration_sec: float) -
     if prob >= MATCH_CONFIDENCE_THRESHOLD:
         ext_tag = " [Extended]" if feat.get("is_extended_mix") == 1.0 else ""
         print(f"    [Match {prob:.0%} {mode}]{ext_tag} {best_title}")
-        return best_cand.get("webpage_url") or best_cand.get("url")
+        return best_cand.get("webpage_url") or best_cand.get("url") or (f"https://www.youtube.com/watch?v={best_cand[\"id\"]}" if best_cand.get("id") else None)
 
     print(f"    [Baja confianza {prob:.0%} {mode}] Descartado: {best_title}")
     return None
