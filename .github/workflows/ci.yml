@@ -21,10 +21,10 @@ jobs:
       - name: Instalar dependencias de test y ML
         run: |
           python -m pip install --upgrade pip
-          pip install pytest ruff scikit-learn joblib numpy spotipy yt-dlp mutagen python-dotenv imageio-ffmpeg
+          pip install pytest ruff scikit-learn joblib numpy scipy librosa soundfile spotipy yt-dlp mutagen python-dotenv imageio-ffmpeg
 
       - name: Verificar estilo de codigo con Ruff
-        run: ruff check sync_spotify/spotify_sync.py sync_spotify/ml_matcher.py sync_spotify/train_matcher.py tests/
+        run: ruff check main.py src/bpm_classifier.py src/bpm_sorter.py sync_spotify/spotify_sync.py sync_spotify/ml_matcher.py sync_spotify/train_matcher.py tests/
 
       - name: Ejecutar pruebas unitarias con Pytest
         run: pytest -v

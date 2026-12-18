@@ -13,3 +13,4 @@ sync_spotify/canciones_no_descargadas.txt
 .cache
 sync_spotify/cookies.txt
 *.joblib
+src/bpm_meta_model.joblib
