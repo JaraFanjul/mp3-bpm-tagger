@@ -3,9 +3,12 @@ Motor híbrido de detección de BPM con Deep Audio Scene Conditioning (AST),
 descomposición percusiva sub-banda (HPSS) y meta-clasificador con Active Learning.
 """
 
+import ctypes
 import json
 import math
 import sqlite3
+import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -402,6 +405,81 @@ def train_bpm_meta_model(db_path: Path = DB_PATH, model_path: Path | None = None
     return True
 
 
+
+
+class _AudioPreviewPlayer:
+    """Reproduce en segundo plano el fragmento analizado sin robar foco en consola."""
+
+    def __init__(self, ruta_audio: str, offset_ms: int = 25000) -> None:
+        self.ruta_audio = str(Path(ruta_audio).resolve())
+        self.offset_ms = offset_ms
+        self.alias = "mp3_bpm_preview"
+        self.active = False
+        self.paused = False
+
+    def _mci(self, cmd: str) -> int:
+        if sys.platform != "win32":
+            return -1
+        return int(ctypes.windll.winmm.mciSendStringW(cmd, None, 0, None))
+
+    def start(self) -> bool:
+        self.stop()
+        if self._mci(f'open "{self.ruta_audio}" type mpegvideo alias {self.alias}') != 0:
+            return False
+        self._mci(f"set {self.alias} time format milliseconds")
+        if self._mci(f"play {self.alias} from {self.offset_ms} repeat") != 0:
+            if self._mci(f"play {self.alias} from 0 repeat") != 0:
+                self.stop()
+                return False
+        self.active = True
+        self.paused = False
+        return True
+
+    def toggle(self) -> None:
+        if not self.active:
+            self.start()
+            return
+        if self.paused:
+            self._mci(f"resume {self.alias}")
+            self.paused = False
+        else:
+            self._mci(f"pause {self.alias}")
+            self.paused = True
+
+    def stop(self) -> None:
+        if sys.platform == "win32":
+            self._mci(f"stop {self.alias}")
+            self._mci(f"close {self.alias}")
+        self.active = False
+        self.paused = False
+
+
+def compute_bpm_from_taps(timestamps: list[float]) -> int | None:
+    if len(timestamps) < 2:
+        return None
+    intervals = np.diff(np.array(timestamps, dtype=float))
+    valid = intervals[intervals > 0.15]
+    if valid.size == 0:
+        return None
+    return int(round(60.0 / float(np.median(valid))))
+
+
+def _interactive_tap_tempo() -> int | None:
+    print("  [Tap Tempo] Pulsa ENTER al ritmo del beat (mínimo 4 golpes, 'q' + ENTER para fijar):")
+    taps: list[float] = []
+    while True:
+        raw = input(f"    Golpe {len(taps) + 1}: ").strip().lower()
+        if raw == "q":
+            break
+        taps.append(time.perf_counter())
+        est = compute_bpm_from_taps(taps)
+        if est is not None:
+            print(f"      -> Estimación actual: {est} BPM")
+        if len(taps) >= 8:
+            break
+    return compute_bpm_from_taps(taps)
+
+
 def classify_track_bpm(
     ruta_audio: str,
     interactive: bool = False,
@@ -422,26 +500,45 @@ def classify_track_bpm(
         return best_bpm, f"{mode} {conf:.0%}"
 
     file_name = Path(ruta_audio).name
-    print(f"\n[Revisión BPM - Confianza {conf:.0%}] {file_name}")
-    print(
-        f"  Escena AST -> Elec/Kick: {scene['ast_electronic_kick']:.0%} | "
-        f"Palmas/Perc: {scene['ast_clapping_perc']:.0%} | "
-        f"Acústico/Vocal: {scene['ast_acoustic_vocal']:.0%} | "
-        f"Ratio Sub/Clap: {rhythm['sub_clap_energy_ratio']:.2f}"
-    )
-    top_options = ranked[:3]
-    for idx, (cand_bpm, _f, cand_conf, _m) in enumerate(top_options, start=1):
-        print(f"  [{idx}] {cand_bpm} BPM (confianza {cand_conf:.0%})")
-    print("  [M] Introducir BPM manual")
+    player = _AudioPreviewPlayer(ruta_audio)
+    playing = player.start()
+    try:
+        print(f"\n[Revisión BPM - Confianza {conf:.0%}] {file_name}")
+        if playing:
+            print("  [Audio] Reproduciendo fragmento 0:25 en bucle...")
+        print(
+            f"  Escena AST -> Elec/Kick: {scene['ast_electronic_kick']:.0%} | "
+            f"Palmas/Perc: {scene['ast_clapping_perc']:.0%} | "
+            f"Acústico/Vocal: {scene['ast_acoustic_vocal']:.0%} | "
+            f"Ratio Sub/Clap: {rhythm['sub_clap_energy_ratio']:.2f}"
+        )
+        top_options = ranked[:3]
+        for idx, (cand_bpm, _f, cand_conf, _m) in enumerate(top_options, start=1):
+            print(f"  [{idx}] {cand_bpm} BPM (confianza {cand_conf:.0%})")
+        print("  [P] Pausar / Reanudar audio | [T] Tap Tempo | [M] Introducir BPM manual")
 
-    choice = input("  Selecciona opción [1]: ").strip().lower()
-    if choice == "m":
-        raw_manual = input("  Escribe el BPM exacto: ").strip()
-        chosen_bpm = int(round(float(raw_manual))) if raw_manual else best_bpm
-    elif choice.isdigit() and 1 <= int(choice) <= len(top_options):
-        chosen_bpm = top_options[int(choice) - 1][0]
-    else:
-        chosen_bpm = best_bpm
+        while True:
+            choice = input("  Selecciona opción [1]: ").strip().lower()
+            if choice == "p":
+                player.toggle()
+                estado = "Pausado" if player.paused else "Reproduciendo"
+                print(f"  [Audio] {estado}")
+                continue
+            if choice == "t":
+                tapped = _interactive_tap_tempo()
+                chosen_bpm = tapped if tapped is not None else best_bpm
+                break
+            if choice == "m":
+                raw_manual = input("  Escribe el BPM exacto: ").strip()
+                chosen_bpm = int(round(float(raw_manual))) if raw_manual else best_bpm
+                break
+            if choice.isdigit() and 1 <= int(choice) <= len(top_options):
+                chosen_bpm = top_options[int(choice) - 1][0]
+                break
+            chosen_bpm = best_bpm
+            break
+    finally:
+        player.stop()
 
     save_bpm_feedback(file_name, top_options, chosen_bpm, db_path=db_path)
     train_bpm_meta_model(db_path=db_path, model_path=model_path)
