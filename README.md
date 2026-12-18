@@ -1,5 +1,7 @@
 # MP3 BPM Sorter & Binary ID3 Tagger
 
+[![CI - Lint & Tests](https://github.com/JaraFanjul/mp3-bpm-tagger/actions/workflows/ci.yml/badge.svg)](https://github.com/JaraFanjul/mp3-bpm-tagger/actions/workflows/ci.yml)
+
 Pipeline en Python diseñado para bibliotecas de música electrónica rápida que sincroniza playlists desde Spotify mediante emparejamiento asistido por Machine Learning, detecta el tempo (BPM) mediante análisis DSP y redes neuronales, inyecta el valor en la etiqueta oficial `TBPM` manipulando directamente los bytes del archivo MP3 (conservando carátulas y metadatos previos) y organiza los archivos en carpetas numéricas de BPM.
 
 ## Arquitectura del Flujo

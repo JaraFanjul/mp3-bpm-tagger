@@ -8,7 +8,7 @@ import re
 import sqlite3
 from difflib import SequenceMatcher
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 import joblib
 import numpy as np
@@ -66,11 +66,11 @@ def _clean_text(text: str) -> str:
 
 
 def extract_candidate_features(
-    candidate: Dict[str, Any],
+    candidate: dict[str, Any],
     sp_artist: str,
     sp_title: str,
     sp_duration_sec: float,
-) -> Dict[str, float]:
+) -> dict[str, float]:
     raw_yt_title = (candidate.get("title") or "").lower()
     raw_channel = (candidate.get("channel") or candidate.get("uploader") or "").lower()
 
@@ -122,7 +122,7 @@ def extract_candidate_features(
     }
 
 
-def _heuristic_score(feat: Dict[str, float]) -> float:
+def _heuristic_score(feat: dict[str, float]) -> float:
     score = (
         0.42 * feat["title_similarity"]
         + 0.22 * feat["track_in_title"]
@@ -151,21 +151,22 @@ def _heuristic_score(feat: Dict[str, float]) -> float:
     return float(min(max(score, 0.01), 0.99))
 
 
-def load_trained_model(model_path: Path = MODEL_PATH) -> Optional[Dict[str, Any]]:
-    if model_path.exists():
+def load_trained_model(model_path: Path | None = None) -> dict[str, Any] | None:
+    target_path = model_path if model_path is not None else MODEL_PATH
+    if target_path.exists():
         try:
-            return joblib.load(model_path)
+            return joblib.load(target_path)
         except Exception:
             return None
     return None
 
 
 def score_candidates(
-    candidates: List[Dict[str, Any]],
+    candidates: list[dict[str, Any]],
     sp_artist: str,
     sp_title: str,
     sp_duration_sec: float,
-) -> List[Tuple[Dict[str, Any], Dict[str, float], float, str]]:
+) -> list[tuple[dict[str, Any], dict[str, float], float, str]]:
     bundle = load_trained_model()
     clf = bundle["model"] if bundle else None
     mode = "ML-RF" if clf is not None else "Heuristica"
@@ -189,8 +190,8 @@ def score_candidates(
 def save_feedback(
     spotify_track_id: str,
     spotify_query: str,
-    shown_candidates: List[Tuple[Dict[str, Any], Dict[str, float], float, str]],
-    chosen_index: Optional[int],
+    shown_candidates: list[tuple[dict[str, Any], dict[str, float], float, str]],
+    chosen_index: int | None,
     db_path: Path = DB_PATH,
 ) -> None:
     init_ml_tables(db_path)
