@@ -11,3 +11,5 @@ musica_ordenada/
 inbox_canciones/
 sync_spotify/canciones_no_descargadas.txt
 .cache
+sync_spotify/cookies.txt
+*.joblib
