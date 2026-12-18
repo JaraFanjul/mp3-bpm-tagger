@@ -3,11 +3,12 @@ Motor híbrido de detección de BPM con Deep Audio Scene Conditioning (AST),
 descomposición percusiva sub-banda (HPSS) y meta-clasificador con Active Learning.
 """
 
-import ctypes
 import json
 import math
+import os
 import sqlite3
 import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import Any
@@ -408,48 +409,64 @@ def train_bpm_meta_model(db_path: Path = DB_PATH, model_path: Path | None = None
 
 
 class _AudioPreviewPlayer:
-    """Reproduce en segundo plano el fragmento analizado sin robar foco en consola."""
+    """Reproduce en segundo plano el fragmento PCM ya decodificado mediante winsound."""
 
-    def __init__(self, ruta_audio: str, offset_ms: int = 25000) -> None:
-        self.ruta_audio = str(Path(ruta_audio).resolve())
-        self.offset_ms = offset_ms
-        self.alias = "mp3_bpm_preview"
+    def __init__(self, y: np.ndarray, sr: int = 22050) -> None:
+        self.y = y
+        self.sr = sr
+        self.wav_path: str | None = None
         self.active = False
         self.paused = False
 
-    def _mci(self, cmd: str) -> int:
-        if sys.platform != "win32":
-            return -1
-        return int(ctypes.windll.winmm.mciSendStringW(cmd, None, 0, None))
-
     def start(self) -> bool:
         self.stop()
-        if self._mci(f'open "{self.ruta_audio}" type mpegvideo alias {self.alias}') != 0:
+        if sys.platform != "win32" or self.y.size == 0:
             return False
-        self._mci(f"set {self.alias} time format milliseconds")
-        if self._mci(f"play {self.alias} from {self.offset_ms} repeat") != 0:
-            if self._mci(f"play {self.alias} from 0 repeat") != 0:
-                self.stop()
-                return False
-        self.active = True
-        self.paused = False
-        return True
+        try:
+            import winsound
+            from scipy.io import wavfile
+
+            pcm16 = np.int16(np.clip(self.y, -1.0, 1.0) * 32767)
+            tmp = tempfile.NamedTemporaryFile(suffix=".wav", delete=False)
+            self.wav_path = tmp.name
+            tmp.close()
+            wavfile.write(self.wav_path, self.sr, pcm16)
+            flags = winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_LOOP
+            winsound.PlaySound(self.wav_path, flags)
+            self.active = True
+            self.paused = False
+            return True
+        except Exception:
+            self.stop()
+            return False
 
     def toggle(self) -> None:
-        if not self.active:
-            self.start()
+        if sys.platform != "win32" or not self.wav_path:
             return
-        if self.paused:
-            self._mci(f"resume {self.alias}")
-            self.paused = False
-        else:
-            self._mci(f"pause {self.alias}")
+        import winsound
+
+        if not self.paused:
+            winsound.PlaySound(None, 0)
             self.paused = True
+        else:
+            flags = winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_LOOP
+            winsound.PlaySound(self.wav_path, flags)
+            self.paused = False
 
     def stop(self) -> None:
         if sys.platform == "win32":
-            self._mci(f"stop {self.alias}")
-            self._mci(f"close {self.alias}")
+            try:
+                import winsound
+
+                winsound.PlaySound(None, 0)
+            except Exception:
+                pass
+        if self.wav_path and os.path.exists(self.wav_path):
+            try:
+                os.unlink(self.wav_path)
+            except OSError:
+                pass
+        self.wav_path = None
         self.active = False
         self.paused = False
 
@@ -500,7 +517,7 @@ def classify_track_bpm(
         return best_bpm, f"{mode} {conf:.0%}"
 
     file_name = Path(ruta_audio).name
-    player = _AudioPreviewPlayer(ruta_audio)
+    player = _AudioPreviewPlayer(y, sr=sr)
     playing = player.start()
     try:
         print(f"\n[Revisión BPM - Confianza {conf:.0%}] {file_name}")
