@@ -6,16 +6,12 @@ import os
 import re
 import sqlite3
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 import imageio_ffmpeg
 import spotipy
 import yt_dlp
 from dotenv import load_dotenv
-from mutagen.easyid3 import EasyID3
-from mutagen.id3 import ID3NoHeaderError
-from spotipy.oauth2 import SpotifyOAuth
-
 from ml_matcher import (
     DB_PATH,
     init_ml_tables,
@@ -23,13 +19,16 @@ from ml_matcher import (
     score_candidates,
     train_and_evaluate_model,
 )
+from mutagen.easyid3 import EasyID3
+from mutagen.id3 import ID3NoHeaderError
+from spotipy.oauth2 import SpotifyOAuth
 
 FAILED_LOG = Path("sync_spotify/canciones_no_descargadas.txt")
 COOKIES_FILE = Path("sync_spotify/cookies.txt")
 OUTPUT_DIR = Path("musica_desordenada")
 
 
-def _get_cookie_opts() -> Dict[str, Any]:
+def _get_cookie_opts() -> dict[str, Any]:
     if COOKIES_FILE.exists():
         return {"cookiefile": str(COOKIES_FILE)}
     browser = os.getenv("YT_COOKIES_BROWSER", "").strip()
@@ -49,7 +48,7 @@ def _sanitize_filename(name: str) -> str:
     return re.sub(r"[\\/*?:<>|]", "_", name).replace(chr(34), "_").strip()
 
 
-def _get_spotify_client() -> Optional[spotipy.Spotify]:
+def _get_spotify_client() -> spotipy.Spotify | None:
     load_dotenv()
     if not os.getenv("SPOTIPY_CLIENT_ID"):
         return None
@@ -61,7 +60,7 @@ def _get_spotify_client() -> Optional[spotipy.Spotify]:
         return None
 
 
-def _parse_failed_line(line: str) -> Tuple[str, str]:
+def _parse_failed_line(line: str) -> tuple[str, str]:
     clean = line.split("|")[0].strip()
     clean = re.sub(r"\s*\[.*?\]\s*$", "", clean).strip()
     if " - " in clean:
@@ -71,10 +70,10 @@ def _parse_failed_line(line: str) -> Tuple[str, str]:
 
 
 def _enrich_with_spotify(
-    sp: Optional[spotipy.Spotify],
+    sp: spotipy.Spotify | None,
     artist: str,
     title: str,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     query = f"{artist} - {title}" if artist else title
     info = {
         "track_id": f"manual:{query}",
@@ -107,7 +106,7 @@ def _enrich_with_spotify(
     return info
 
 
-def _search_youtube_candidates(query: str, limit: int = 6) -> List[Dict[str, Any]]:
+def _search_youtube_candidates(query: str, limit: int = 6) -> list[dict[str, Any]]:
     ydl_opts = {
         "quiet": True,
         "no_warnings": True,
@@ -122,7 +121,7 @@ def _search_youtube_candidates(query: str, limit: int = 6) -> List[Dict[str, Any
     return [e for e in entries if e]
 
 
-def _download_selected_candidate(candidate: Dict[str, Any], meta: Dict[str, Any]) -> Path:
+def _download_selected_candidate(candidate: dict[str, Any], meta: dict[str, Any]) -> Path:
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     artist_name = meta["artist"]
     track_title = meta["title"]
@@ -163,7 +162,7 @@ def _download_selected_candidate(candidate: Dict[str, Any], meta: Dict[str, Any]
     return mp3_path
 
 
-def _register_download_in_db(meta: Dict[str, Any], mp3_path: Path) -> None:
+def _register_download_in_db(meta: dict[str, Any], mp3_path: Path) -> None:
     with sqlite3.connect(DB_PATH) as conn:
         conn.execute(
             """
