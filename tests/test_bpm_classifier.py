@@ -82,3 +82,7 @@ def test_bpm_active_learning_and_model_training(tmp_path):
     trained = bpm_classifier.train_bpm_meta_model(db_path=db_file, model_path=model_file)
     assert trained is True
     assert model_file.exists()
+
+def test_compute_bpm_from_taps():
+    taps = [10.0, 10.625, 11.25, 11.875, 12.5]
+    assert bpm_classifier.compute_bpm_from_taps(taps) == 96
