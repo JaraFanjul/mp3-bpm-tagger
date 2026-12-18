@@ -424,6 +424,7 @@ class _AudioPreviewPlayer:
             return False
         try:
             import winsound
+
             from scipy.io import wavfile
 
             pcm16 = np.int16(np.clip(self.y, -1.0, 1.0) * 32767)
