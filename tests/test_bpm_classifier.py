@@ -86,3 +86,14 @@ def test_bpm_active_learning_and_model_training(tmp_path):
 def test_compute_bpm_from_taps():
     taps = [10.0, 10.625, 11.25, 11.875, 12.5]
     assert bpm_classifier.compute_bpm_from_taps(taps) == 96
+
+def test_snap_tap_to_closest_candidate():
+    from src.bpm_sorter import carpeta_por_bpm
+
+    ranked = [
+        (94, {}, 0.68, "AST+HPSS"),
+        (188, {}, 0.25, "AST+HPSS"),
+    ]
+    assert bpm_classifier.snap_bpm_to_candidates(191, ranked) == 188
+    assert bpm_classifier.snap_bpm_to_candidates(130, ranked) == 130
+    assert carpeta_por_bpm(157) == "140-159_BPM"

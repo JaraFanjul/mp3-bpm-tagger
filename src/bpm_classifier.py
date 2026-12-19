@@ -357,7 +357,7 @@ def save_bpm_feedback(
     init_bpm_tables(db_path)
     with sqlite3.connect(db_path) as conn:
         for bpm, feat, _conf, _mode in hypotheses:
-            label = 1 if abs(bpm - chosen_bpm) <= 2 else 0
+            label = 1 if abs(bpm - chosen_bpm) <= 3 else 0
             conn.execute(
                 """
                 INSERT INTO bpm_training_data (file_name, candidate_bpm, features_json, label)
@@ -482,6 +482,20 @@ def compute_bpm_from_taps(timestamps: list[float]) -> int | None:
     return int(round(60.0 / float(np.median(valid))))
 
 
+def snap_bpm_to_candidates(
+    raw_bpm: int,
+    ranked: list[tuple[int, dict[str, float], float, str]],
+) -> int:
+    """Ajusta el pulso humano (Tap Tempo) al candidato DSP/ML más cercano dentro de +-3.5%."""
+    if not ranked:
+        return raw_bpm
+    tolerance = max(4, round(raw_bpm * 0.035))
+    closest_bpm = min((item[0] for item in ranked), key=lambda c: abs(c - raw_bpm))
+    if abs(closest_bpm - raw_bpm) <= tolerance:
+        return closest_bpm
+    return raw_bpm
+
+
 def _interactive_tap_tempo() -> int | None:
     print("  [Tap Tempo] Pulsa ENTER al ritmo del beat (mínimo 4 golpes, 'q' + ENTER para fijar):")
     taps: list[float] = []
@@ -544,7 +558,13 @@ def classify_track_bpm(
                 continue
             if choice == "t":
                 tapped = _interactive_tap_tempo()
-                chosen_bpm = tapped if tapped is not None else best_bpm
+                if tapped is not None:
+                    snapped = snap_bpm_to_candidates(tapped, ranked)
+                    if snapped != tapped:
+                        print(f"  [Snap] Pulso ({tapped} BPM) ajustado al candidato exacto: {snapped} BPM")
+                    chosen_bpm = snapped
+                else:
+                    chosen_bpm = best_bpm
                 break
             if choice == "m":
                 raw_manual = input("  Escribe el BPM exacto: ").strip()
@@ -558,6 +578,6 @@ def classify_track_bpm(
     finally:
         player.stop()
 
-    save_bpm_feedback(file_name, top_options, chosen_bpm, db_path=db_path)
+    save_bpm_feedback(file_name, ranked, chosen_bpm, db_path=db_path)
     train_bpm_meta_model(db_path=db_path, model_path=model_path)
     return chosen_bpm, "Manual-Supervisado"
