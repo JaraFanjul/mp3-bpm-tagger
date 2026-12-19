@@ -9,7 +9,7 @@ from src.id3_tagger import actualizar_etiquetas_conservando
 def procesar_biblioteca(
     carpeta_origen: str,
     carpeta_destino: str,
-    rango_bpm: int = 10,
+    rango_bpm: int = 20,
     copiar: bool = True,
     interactive: bool = True,
 ) -> None:
@@ -39,8 +39,9 @@ def procesar_biblioteca(
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Clasificador y etiquetador inteligente de BPM")
     parser.add_argument("--auto", action="store_true", help="Desactiva la confirmación manual en pistas dudosas")
+    parser.add_argument("--rango", type=int, default=20, help="Amplitud en BPM de cada carpeta (por defecto 20)")
     args = parser.parse_args()
 
     ORIGEN = "./musica_desordenada"
     DESTINO = "./musica_ordenada"
-    procesar_biblioteca(ORIGEN, DESTINO, rango_bpm=10, copiar=True, interactive=not args.auto)
+    procesar_biblioteca(ORIGEN, DESTINO, rango_bpm=args.rango, copiar=True, interactive=not args.auto)
