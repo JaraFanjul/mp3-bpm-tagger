@@ -97,3 +97,12 @@ def test_snap_tap_to_closest_candidate():
     assert bpm_classifier.snap_bpm_to_candidates(191, ranked) == 188
     assert bpm_classifier.snap_bpm_to_candidates(130, ranked) == 130
     assert carpeta_por_bpm(157) == "140-159_BPM"
+
+def test_parse_manual_bpm_validation():
+    import pytest
+
+    assert bpm_classifier.parse_manual_bpm("128") == 128
+    assert bpm_classifier.parse_manual_bpm("128,6") == 129
+    for bad in ("", "abc", "-90", "15", "450", "nan"):
+        with pytest.raises(ValueError):
+            bpm_classifier.parse_manual_bpm(bad)

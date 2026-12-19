@@ -496,11 +496,27 @@ def snap_bpm_to_candidates(
     return raw_bpm
 
 
+def parse_manual_bpm(raw_value: str, min_bpm: int = 40, max_bpm: int = 300) -> int:
+    """Valida y convierte una entrada manual de BPM dentro de [40, 300]."""
+    cleaned = raw_value.strip().replace(",", ".")
+    if not cleaned:
+        raise ValueError("Entrada vacía")
+    try:
+        val = float(cleaned)
+    except ValueError as exc:
+        raise ValueError(f"'{raw_value}' no es un número válido") from exc
+    if not math.isfinite(val) or val < min_bpm or val > max_bpm:
+        raise ValueError(f"El BPM debe estar entre {min_bpm} y {max_bpm}")
+    return int(round(val))
+
+
 def _interactive_tap_tempo() -> int | None:
-    print("  [Tap Tempo] Pulsa ENTER al ritmo del beat (mínimo 4 golpes, 'q' + ENTER para fijar):")
+    print("  [Tap Tempo] Pulsa ENTER al ritmo (4-8 golpes, 'q' fijar, 'c' cancelar):")
     taps: list[float] = []
     while True:
         raw = input(f"    Golpe {len(taps) + 1}: ").strip().lower()
+        if raw == "c":
+            return None
         if raw == "q":
             break
         taps.append(time.perf_counter())
@@ -509,7 +525,14 @@ def _interactive_tap_tempo() -> int | None:
             print(f"      -> Estimación actual: {est} BPM")
         if len(taps) >= 8:
             break
-    return compute_bpm_from_taps(taps)
+    if len(taps) < 4:
+        print("  [Error] Se necesitan al menos 4 golpes para calcular un tempo fiable.")
+        return None
+    final_est = compute_bpm_from_taps(taps)
+    if final_est is None or final_est < 40 or final_est > 300:
+        print("  [Error] Tempo fuera de rango válido (40-300 BPM). Descartado.")
+        return None
+    return final_est
 
 
 def classify_track_bpm(
@@ -547,34 +570,62 @@ def classify_track_bpm(
         top_options = ranked[:3]
         for idx, (cand_bpm, _f, cand_conf, _m) in enumerate(top_options, start=1):
             print(f"  [{idx}] {cand_bpm} BPM (confianza {cand_conf:.0%})")
-        print("  [P] Pausar / Reanudar audio | [T] Tap Tempo | [M] Introducir BPM manual")
+        print("  [P] Pausar/Reanudar | [T] Tap Tempo | [M] Manual | [S] Saltar sin entrenar")
 
         while True:
             choice = input("  Selecciona opción [1]: ").strip().lower()
+            if choice == "":
+                chosen_bpm = best_bpm
+                break
             if choice == "p":
                 player.toggle()
                 estado = "Pausado" if player.paused else "Reproduciendo"
                 print(f"  [Audio] {estado}")
                 continue
+            if choice == "s":
+                print("  [Saltado] Pista omitida del entrenamiento supervisado.")
+                return best_bpm, "AST+HPSS (Saltado)"
             if choice == "t":
-                tapped = _interactive_tap_tempo()
-                if tapped is not None:
+                while True:
+                    tapped = _interactive_tap_tempo()
+                    if tapped is None:
+                        chosen_bpm = None
+                        break
                     snapped = snap_bpm_to_candidates(tapped, ranked)
                     if snapped != tapped:
-                        print(f"  [Snap] Pulso ({tapped} BPM) ajustado al candidato exacto: {snapped} BPM")
-                    chosen_bpm = snapped
-                else:
-                    chosen_bpm = best_bpm
-                break
+                        print(f"  [Snap] Pulso ({tapped} BPM) ajustado al candidato: {snapped} BPM")
+                    confirm = input(
+                        f"  Confirmar {snapped} BPM? [Enter=Sí / r=Repetir / c=Cancelar]: "
+                    ).strip().lower()
+                    if confirm in ("", "s", "y"):
+                        chosen_bpm = snapped
+                        break
+                    if confirm == "r":
+                        continue
+                    chosen_bpm = None
+                    break
+                if chosen_bpm is not None:
+                    break
+                continue
             if choice == "m":
-                raw_manual = input("  Escribe el BPM exacto: ").strip()
-                chosen_bpm = int(round(float(raw_manual))) if raw_manual else best_bpm
-                break
+                cancelled = False
+                while True:
+                    raw_manual = input("  Escribe el BPM exacto (40-300) o 'c' para volver: ").strip()
+                    if raw_manual.lower() in ("c", "q"):
+                        cancelled = True
+                        break
+                    try:
+                        chosen_bpm = parse_manual_bpm(raw_manual)
+                        break
+                    except ValueError as exc:
+                        print(f"  [Error] {exc}. No se ha guardado nada.")
+                if not cancelled:
+                    break
+                continue
             if choice.isdigit() and 1 <= int(choice) <= len(top_options):
                 chosen_bpm = top_options[int(choice) - 1][0]
                 break
-            chosen_bpm = best_bpm
-            break
+            print("  [Error] Opción no válida. Usa Enter, 1-3, P, T, M o S.")
     finally:
         player.stop()
 
