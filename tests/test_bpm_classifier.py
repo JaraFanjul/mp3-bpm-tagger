@@ -106,3 +106,20 @@ def test_parse_manual_bpm_validation():
     for bad in ("", "abc", "-90", "15", "450", "nan"):
         with pytest.raises(ValueError):
             bpm_classifier.parse_manual_bpm(bad)
+
+def test_parse_manual_bpm_and_feedback_cleanup(tmp_path):
+    import pytest
+
+    assert bpm_classifier.parse_manual_bpm("128") == 128
+    assert bpm_classifier.parse_manual_bpm("128,6") == 129
+    for bad in ("", "abc", "-90", "15", "450", "nan"):
+        with pytest.raises(ValueError):
+            bpm_classifier.parse_manual_bpm(bad)
+
+    db_file = tmp_path / "cleanup.db"
+    ranked = [(120, {"candidate_bpm": 120.0}, 0.9, "AST+HPSS")]
+    bpm_classifier.save_bpm_feedback("wrong_song.mp3", ranked, chosen_bpm=120, db_path=db_file)
+    assert bpm_classifier.get_last_feedback_filename(db_path=db_file) == "wrong_song.mp3"
+    deleted = bpm_classifier.delete_bpm_feedback("wrong_song.mp3", db_path=db_file)
+    assert deleted == 1
+    assert bpm_classifier.get_last_feedback_filename(db_path=db_file) is None
