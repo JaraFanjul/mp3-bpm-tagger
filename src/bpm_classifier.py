@@ -497,7 +497,7 @@ def snap_bpm_to_candidates(
 
 
 def parse_manual_bpm(raw_value: str, min_bpm: int = 40, max_bpm: int = 300) -> int:
-    """Valida y convierte una entrada manual de BPM dentro de [40, 300]."""
+    """Valida una entrada manual de BPM dentro de [40, 300] y evita tecleos erróneos."""
     cleaned = raw_value.strip().replace(",", ".")
     if not cleaned:
         raise ValueError("Entrada vacía")
@@ -510,8 +510,27 @@ def parse_manual_bpm(raw_value: str, min_bpm: int = 40, max_bpm: int = 300) -> i
     return int(round(val))
 
 
+def delete_bpm_feedback(file_name: str, db_path: Path = DB_PATH) -> int:
+    """Elimina las muestras previas de una canción en SQLite antes de re-etiquetarla."""
+    init_bpm_tables(db_path)
+    with sqlite3.connect(db_path) as conn:
+        cur = conn.execute("DELETE FROM bpm_training_data WHERE file_name = ?", (file_name,))
+        conn.commit()
+        return int(cur.rowcount)
+
+
+def get_last_feedback_filename(db_path: Path = DB_PATH) -> str | None:
+    """Devuelve el nombre del último archivo etiquetado en bpm_training_data."""
+    init_bpm_tables(db_path)
+    with sqlite3.connect(db_path) as conn:
+        row = conn.execute(
+            "SELECT file_name FROM bpm_training_data ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+    return str(row[0]) if row and row[0] else None
+
+
 def _interactive_tap_tempo() -> int | None:
-    print("  [Tap Tempo] Pulsa ENTER al ritmo (4-8 golpes, 'q' fijar, 'c' cancelar):")
+    print("  [Tap Tempo] Pulsa ENTER al ritmo del beat (4-8 golpes, 'q' fijar, 'c' cancelar):")
     taps: list[float] = []
     while True:
         raw = input(f"    Golpe {len(taps) + 1}: ").strip().lower()
@@ -530,7 +549,7 @@ def _interactive_tap_tempo() -> int | None:
         return None
     final_est = compute_bpm_from_taps(taps)
     if final_est is None or final_est < 40 or final_est > 300:
-        print("  [Error] Tempo fuera de rango válido (40-300 BPM). Descartado.")
+        print("  [Error] Tempo fuera de rango válido (40-300 BPM). No se ha guardado nada.")
         return None
     return final_est
 
@@ -541,6 +560,8 @@ def classify_track_bpm(
     confidence_threshold: float = CONFIDENCE_THRESHOLD,
     db_path: Path = DB_PATH,
     model_path: Path | None = None,
+    can_go_back: bool = False,
+    force_review: bool = False,
 ) -> tuple[int, str]:
     y, sr = librosa.load(ruta_audio, sr=22050, offset=25.0, duration=40.0)
     if y.size == 0:
@@ -551,7 +572,7 @@ def classify_track_bpm(
     ranked = rank_bpm_hypotheses(scene, rhythm, model_path=model_path)
 
     best_bpm, _feat, conf, mode = ranked[0]
-    if conf >= confidence_threshold or not interactive:
+    if not force_review and (conf >= confidence_threshold or not interactive):
         return best_bpm, f"{mode} {conf:.0%}"
 
     file_name = Path(ruta_audio).name
@@ -570,65 +591,52 @@ def classify_track_bpm(
         top_options = ranked[:3]
         for idx, (cand_bpm, _f, cand_conf, _m) in enumerate(top_options, start=1):
             print(f"  [{idx}] {cand_bpm} BPM (confianza {cand_conf:.0%})")
-        print("  [P] Pausar/Reanudar | [T] Tap Tempo | [M] Manual | [S] Saltar sin entrenar")
+
+        menu = "  [P] Pausar / Reanudar audio | [T] Tap Tempo | [M] Introducir BPM manual"
+        if can_go_back:
+            menu += " | [A] Corregir anterior"
+        print(menu)
 
         while True:
             choice = input("  Selecciona opción [1]: ").strip().lower()
             if choice == "":
                 chosen_bpm = best_bpm
                 break
+            if choice == "a" and can_go_back:
+                return -1, "BACK"
             if choice == "p":
                 player.toggle()
                 estado = "Pausado" if player.paused else "Reproduciendo"
                 print(f"  [Audio] {estado}")
                 continue
-            if choice == "s":
-                print("  [Saltado] Pista omitida del entrenamiento supervisado.")
-                return best_bpm, "AST+HPSS (Saltado)"
             if choice == "t":
-                while True:
-                    tapped = _interactive_tap_tempo()
-                    if tapped is None:
-                        chosen_bpm = None
-                        break
-                    snapped = snap_bpm_to_candidates(tapped, ranked)
-                    if snapped != tapped:
-                        print(f"  [Snap] Pulso ({tapped} BPM) ajustado al candidato: {snapped} BPM")
-                    confirm = input(
-                        f"  Confirmar {snapped} BPM? [Enter=Sí / r=Repetir / c=Cancelar]: "
-                    ).strip().lower()
-                    if confirm in ("", "s", "y"):
-                        chosen_bpm = snapped
-                        break
-                    if confirm == "r":
-                        continue
-                    chosen_bpm = None
-                    break
-                if chosen_bpm is not None:
-                    break
-                continue
+                tapped = _interactive_tap_tempo()
+                if tapped is None:
+                    continue
+                snapped = snap_bpm_to_candidates(tapped, ranked)
+                if snapped != tapped:
+                    print(f"  [Snap] Pulso ({tapped} BPM) ajustado al candidato exacto: {snapped} BPM")
+                chosen_bpm = snapped
+                break
             if choice == "m":
-                cancelled = False
-                while True:
-                    raw_manual = input("  Escribe el BPM exacto (40-300) o 'c' para volver: ").strip()
-                    if raw_manual.lower() in ("c", "q"):
-                        cancelled = True
-                        break
-                    try:
-                        chosen_bpm = parse_manual_bpm(raw_manual)
-                        break
-                    except ValueError as exc:
-                        print(f"  [Error] {exc}. No se ha guardado nada.")
-                if not cancelled:
+                raw_manual = input("  Escribe el BPM exacto (40-300) o 'c' para volver: ").strip()
+                if raw_manual.lower() in ("c", "q"):
+                    continue
+                try:
+                    chosen_bpm = parse_manual_bpm(raw_manual)
                     break
-                continue
+                except ValueError as exc:
+                    print(f"  [Error] {exc}. No se ha guardado nada.")
+                    continue
             if choice.isdigit() and 1 <= int(choice) <= len(top_options):
                 chosen_bpm = top_options[int(choice) - 1][0]
                 break
-            print("  [Error] Opción no válida. Usa Enter, 1-3, P, T, M o S.")
+            valid_keys = "Enter, 1-3, P, T, M" + (" o A" if can_go_back else "")
+            print(f"  [Error] Opción no válida. Usa {valid_keys}.")
     finally:
         player.stop()
 
+    delete_bpm_feedback(file_name, db_path=db_path)
     save_bpm_feedback(file_name, ranked, chosen_bpm, db_path=db_path)
     train_bpm_meta_model(db_path=db_path, model_path=model_path)
     return chosen_bpm, "Manual-Supervisado"
