@@ -22,7 +22,7 @@ from sklearn.model_selection import StratifiedKFold, cross_val_score
 DB_PATH = Path("sync_spotify/sync_history.db")
 MODEL_PATH = Path("src/bpm_meta_model.joblib")
 AST_MODEL_ID = "MIT/ast-finetuned-audioset-10-10-0.4593"
-CONFIDENCE_THRESHOLD = 0.80
+CONFIDENCE_THRESHOLD = 0.85
 
 FEATURE_NAMES = [
     "ast_electronic_kick",
@@ -268,7 +268,7 @@ def _acoustic_prior_logit(feat: dict[str, float]) -> float:
     is_electronic_dominant = (elec > 0.35 or sub_ratio > 1.8) and (elec >= clap * 0.85)
     if is_electronic_dominant:
         logit = 2.2 * sub_align + 1.4 * full_align + 0.5 * mid_align
-        if 150.0 <= bpm <= 200.0:
+        if 150.0 <= bpm <= 220.0:
             logit += 1.45 * max(elec, min(1.0, sub_ratio / 3.0))
         elif bpm < 105.0:
             logit -= 1.25 * max(elec, min(1.0, sub_ratio / 3.0))
@@ -447,7 +447,7 @@ class _AudioPreviewPlayer:
         import winsound
 
         if not self.paused:
-            winsound.PlaySound(None, 0)
+            winsound.PlaySound(None, winsound.SND_PURGE)
             self.paused = True
         else:
             flags = winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_LOOP
@@ -459,7 +459,7 @@ class _AudioPreviewPlayer:
             try:
                 import winsound
 
-                winsound.PlaySound(None, 0)
+                winsound.PlaySound(None, winsound.SND_PURGE)
             except Exception:
                 pass
         if self.wav_path and os.path.exists(self.wav_path):
